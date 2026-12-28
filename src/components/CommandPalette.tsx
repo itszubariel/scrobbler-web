@@ -27,13 +27,24 @@ export default function CommandPalette({ onClose, onGo, onOpen }: Props) {
 
   const items = useMemo<Item[]>(() => {
     const needle = q.trim().toLowerCase();
-    const list: Item[] = SECTIONS.filter((s) => !needle || s.label.includes(needle)).map((s) => ({
-      id: `go-${s.id}`,
-      label: s.label,
-      hint: s.key,
-      icon: s.id,
-      run: () => onGo(s.id),
-    }));
+    const targets = SECTIONS.flatMap((sec) => [
+      { path: sec.id, label: sec.label, icon: sec.id, hint: sec.key },
+      ...sec.tabs.slice(1).map((t) => ({
+        path: `${sec.id}/${t.id}`,
+        label: `${sec.label} · ${t.label}`,
+        icon: sec.id,
+        hint: undefined as string | undefined,
+      })),
+    ]);
+    const list: Item[] = targets
+      .filter((t) => !needle || t.label.includes(needle))
+      .map((t) => ({
+        id: `go-${t.path}`,
+        label: t.label,
+        hint: t.hint,
+        icon: t.icon,
+        run: () => onGo(t.path),
+      }));
     if (needle) {
       list.push({
         id: "artist",
