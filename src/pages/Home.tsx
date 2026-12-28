@@ -2,11 +2,12 @@ import { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import AuthBar from "../components/AuthBar";
 import { FloatNotes, Mascot } from "../components/Icons";
+import { checkAuth, peekAuthUser } from "../lib/auth";
 
 const POINTS = [
-  "see what's playing now, live",
-  "charts, taste and streaks across every time range",
-  "your wrapped, any time you want it",
+  "now playing, recent, loved and on this day, live",
+  "charts, timelines, taste and a listening clock",
+  "personality, era, streaks, bingo, wrapped and a guessing game",
 ];
 
 export default function Home() {
@@ -19,8 +20,12 @@ export default function Home() {
       navigate(`/user/${devUser}`);
       return;
     }
-    fetch("/api/auth-check", { credentials: "include" })
-      .then((res) => res.json())
+    const known = peekAuthUser();
+    if (known) {
+      navigate(`/user/${known}`);
+      return;
+    }
+    checkAuth()
       .then((data) => {
         if (data.authenticated && data.lastfmUsername) {
           navigate(`/user/${data.lastfmUsername}`);
@@ -38,9 +43,9 @@ export default function Home() {
         <FloatNotes />
         <div className="auth-card">
           <div>
-            <h1 className="auth-title">your stats, one login away</h1>
+            <h1 className="auth-title">the bot, on the web</h1>
             <p className="auth-lede">
-              log in with discord and your scrobbler dashboard opens straight to your listening.
+              every scrobbler command that makes sense outside Discord, in your browser. log in with discord and it opens straight to your listening.
             </p>
             <ul className="auth-points">
               {POINTS.map((p, i) => (
