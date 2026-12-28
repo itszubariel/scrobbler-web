@@ -1,0 +1,138 @@
+.milestones-summary {
+  margin-bottom: 14px;
+  font: 400 0.8rem var(--f-mono);
+  color: var(--ink-2);
+}
+
+.milestones-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.milestones-card {
+  border: 2px solid var(--ink);
+  background: var(--paper-2);
+  box-shadow: 4px 4px 0 var(--ink);
+  padding: 16px 18px;
+  min-width: 0;
+}
+
+.milestones-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.milestones-label {
+  font: 600 0.8rem var(--f-mono);
+  color: var(--ink-3);
+  text-transform: lowercase;
+}
+
+.milestones-count {
+  margin-top: 2px;
+  font: 600 clamp(1.7rem, 3.6vw, 2.3rem) / 1.1 var(--f-display);
+  letter-spacing: -0.02em;
+}
+
+.milestones-side {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+}
+
+.milestones-pct {
+  font: 700 1.1rem var(--f-mono);
+}
+
+.milestones-range {
+  font: 400 0.78rem var(--f-mono);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+.milestones-max {
+  border: 2px solid var(--ink);
+  background: var(--good);
+  color: var(--accent-ink);
+  padding: 2px 8px;
+  font: 700 0.75rem var(--f-mono);
+  text-transform: uppercase;
+}
+
+.milestones-track {
+  margin-top: 14px;
+  height: 18px;
+  border: 2px solid var(--ink);
+  background: var(--paper);
+}
+
+.milestones-fill {
+  height: 100%;
+  min-width: 2px;
+  background: var(--accent);
+  border-right: 2px solid var(--ink);
+}
+
+.milestones-foot {
+  margin-top: 8px;
+  font-size: 0.86rem;
+  color: var(--ink-2);
+}
+
+.milestones-ticks {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.milestones-tick {
+  border: 2px solid var(--line);
+  padding: 0 6px;
+  font: 400 0.7rem var(--f-mono);
+  color: var(--ink-3);
+}
+
+.milestones-tick.reached {
+  border-color: var(--ink);
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+
+.milestones-error {
+  color: var(--bad);
+  font-weight: 500;
+}
+
+.milestones-skel {
+  height: 168px;
+  background: var(--paper-3);
+  box-shadow: none;
+  border-color: var(--line);
+  animation: milestones-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes milestones-pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .milestones-skel {
+    animation: none;
+  }
+}
+
+@media (max-width: 700px) {
+  .milestones-list {
+    grid-template-columns: 1fr;
+  }
+
+  .milestones-card {
+    box-shadow: 3px 3px 0 var(--ink);
+  }
+}
