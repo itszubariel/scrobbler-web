@@ -4,8 +4,11 @@ import {
   getTopTracks,
   getTopAlbums,
   getUserInfo,
+  getArtistTags,
+  getArtistInfo,
 } from "../lib/lastfm";
-import { cachedFetch, getCachedDataSync, CACHE_TTL } from "../lib/cache";
+import { mapLimit } from "../lib/http";
+import { cachedFetch, getStaleDataSync, CACHE_TTL } from "../lib/cache";
 import { SkeletonInsights } from "./SkeletonLoader";
 
 interface Props {
@@ -33,7 +36,7 @@ function jaccardScore(setA: Set<string>, setB: Set<string>): number {
 
 export default function Insights({ username }: Props) {
   const [personality, setPersonality] = useState<any>(() => {
-    const cached = getCachedDataSync<any>(`insights-personality-${username}`);
+    const cached = getStaleDataSync<any>(`insights-personality-${username}`);
     return cached || null;
   });
   const [compareUsername, setCompareUsername] = useState("");
@@ -42,6 +45,7 @@ export default function Insights({ username }: Props) {
   const [compatError, setCompatError] = useState("");
 
   useEffect(() => {
+    let cancelled = false;
     cachedFetch(
       `insights-personality-${username}`,
       async () => {
@@ -73,31 +77,34 @@ export default function Insights({ username }: Props) {
         );
         const tagWeights: Record<string, number> = {};
 
-        await Promise.all(
-          overallArtists.map(async (artist: any) => {
-            const playcount = Number(artist.playcount) || 0;
+        const listenerPromise = mapLimit(
+          overallArtists,
+          10,
+          async (a: any) => {
             try {
-              const tags = await cachedFetch(
-                `artist-tags-${artist.name}`,
-                async () => {
-                  const res = await fetch(
-                    `https://ws.audioscrobbler.com/2.0/?method=artist.getTopTags&artist=${encodeURIComponent(artist.name)}&api_key=${import.meta.env.VITE_LASTFM_API_KEY}&format=json`,
-                  );
-                  const d = await res.json();
-                  return d.toptags?.tag?.slice(0, 3) || [];
-                },
-                CACHE_TTL.PERSONALITY,
-              );
-              tags.forEach((t: any) => {
-                const tagName = t.name.toLowerCase();
-                if (BLOCKED_TAGS.includes(tagName)) return;
-                if (isYearTag(tagName)) return;
-                if (artistNames.has(tagName)) return;
-                tagWeights[tagName] = (tagWeights[tagName] || 0) + playcount;
-              });
-            } catch {}
-          }),
+              const info = await getArtistInfo(a.name);
+              const listeners = Number(info.artist?.stats?.listeners || 0);
+              const playcount = Number(a.playcount) || 0;
+              return { listeners, playcount };
+            } catch {
+              return { listeners: 0, playcount: 0 };
+            }
+          },
         );
+
+        await mapLimit(overallArtists, 10, async (artist: any) => {
+          const playcount = Number(artist.playcount) || 0;
+          try {
+            const tags = await getArtistTags(artist.name);
+            tags.forEach((t: any) => {
+              const tagName = t.name.toLowerCase();
+              if (BLOCKED_TAGS.includes(tagName)) return;
+              if (isYearTag(tagName)) return;
+              if (artistNames.has(tagName)) return;
+              tagWeights[tagName] = (tagWeights[tagName] || 0) + playcount;
+            });
+          } catch {}
+        });
 
         const sortedTags = Object.entries(tagWeights)
           .sort((a, b) => b[1] - a[1])
@@ -113,27 +120,7 @@ export default function Insights({ username }: Props) {
           100,
         );
 
-        const listenerData = await Promise.all(
-          overallArtists.map(async (a: any) => {
-            try {
-              const info = await cachedFetch(
-                `artist-info-${a.name}`,
-                async () => {
-                  const res = await fetch(
-                    `https://ws.audioscrobbler.com/2.0/?method=artist.getInfo&artist=${encodeURIComponent(a.name)}&api_key=${import.meta.env.VITE_LASTFM_API_KEY}&format=json`,
-                  );
-                  return res.json();
-                },
-                CACHE_TTL.PERSONALITY,
-              );
-              const listeners = Number(info.artist?.stats?.listeners || 0);
-              const playcount = Number(a.playcount) || 0;
-              return { listeners, playcount };
-            } catch {
-              return { listeners: 0, playcount: 0 };
-            }
-          }),
-        );
+        const listenerData = await listenerPromise;
 
         const totalPlaycount = listenerData.reduce(
           (sum, { playcount }) => sum + playcount,
@@ -222,11 +209,17 @@ export default function Insights({ username }: Props) {
         };
       },
       CACHE_TTL.PERSONALITY,
-    ).then((personalityData) => {
-      if (JSON.stringify(personalityData) !== JSON.stringify(personality)) {
-        setPersonality(personalityData);
-      }
-    });
+      (fresh) => {
+        if (!cancelled) setPersonality(fresh);
+      },
+    )
+      .then((personalityData) => {
+        if (!cancelled) setPersonality(personalityData);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, [username]);
 
   async function handleCompare() {
@@ -290,32 +283,22 @@ export default function Insights({ username }: Props) {
 
       const getGenres = async (artists: any[]) => {
         const tagCounts: Record<string, number> = {};
-        await Promise.all(
-          artists.slice(0, 30).map(async (a: any) => {
-            try {
-              const tags = await cachedFetch(
-                `artist-tags-${a.name}`,
-                async () => {
-                  const res = await fetch(
-                    `https://ws.audioscrobbler.com/2.0/?method=artist.getTopTags&artist=${encodeURIComponent(a.name)}&api_key=${import.meta.env.VITE_LASTFM_API_KEY}&format=json`,
-                  );
-                  const d = await res.json();
-                  return d.toptags?.tag?.slice(0, 3) || [];
-                },
-                CACHE_TTL.PERSONALITY,
-              );
-              tags.forEach((t: any) => {
-                const name = t.name.toLowerCase();
-                tagCounts[name] = (tagCounts[name] || 0) + 1;
-              });
-            } catch {}
-          }),
-        );
+        await mapLimit(artists.slice(0, 30), 10, async (a: any) => {
+          try {
+            const tags = await getArtistTags(a.name);
+            tags.forEach((t: any) => {
+              const name = t.name.toLowerCase();
+              tagCounts[name] = (tagCounts[name] || 0) + 1;
+            });
+          } catch {}
+        });
         return new Set(Object.keys(tagCounts).slice(0, 30));
       };
 
-      const u1Genres = await getGenres(u1Artists);
-      const u2Genres = await getGenres(u2Artists);
+      const [u1Genres, u2Genres] = await Promise.all([
+        getGenres(u1Artists),
+        getGenres(u2Artists),
+      ]);
 
       const artistSet1 = new Set<string>(
         u1Artists.map((a: any) => a.name.toLowerCase()),
