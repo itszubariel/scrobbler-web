@@ -14,7 +14,7 @@ function App() {
         <Route path="/callback" element={<Callback />} />
         <Route path="/link-required" element={<LinkRequired />} />
         <Route
-          path="/user/:username/:section?"
+          path="/user/:username/:section?/:tab?"
           element={
             <ProtectedRoute>
               <Dashboard />
