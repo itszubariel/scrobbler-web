@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Navigate, useParams } from "react-router-dom";
 import { Mascot } from "./Icons";
+import { checkAuth, clearAuth, peekAuthUser } from "../lib/auth";
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
@@ -8,20 +9,20 @@ interface ProtectedRouteProps {
 
 export default function ProtectedRoute({ children }: ProtectedRouteProps) {
   const { username } = useParams<{ username: string }>();
-  const [authState, setAuthState] = useState<"loading" | "authenticated" | "unauthenticated">("loading");
-  const [allowedUsername, setAllowedUsername] = useState<string | null>(null);
+  const devBypass = import.meta.env.VITE_DEV_BYPASS_USER;
+  const [allowedUsername, setAllowedUsername] = useState<string | null>(
+    () => devBypass || peekAuthUser(),
+  );
+  const [authState, setAuthState] = useState<"loading" | "authenticated" | "unauthenticated">(
+    allowedUsername ? "authenticated" : "loading",
+  );
 
   useEffect(() => {
-    const devBypass = import.meta.env.VITE_DEV_BYPASS_USER;
-    if (devBypass) {
-      setAllowedUsername(devBypass);
-      setAuthState("authenticated");
-      return;
-    }
-
-    fetch("/api/auth-check", { credentials: "include" })
-      .then((res) => res.json())
+    if (devBypass) return;
+    let alive = true;
+    checkAuth()
       .then((data) => {
+        if (!alive) return;
         if (data.authenticated && data.lastfmUsername) {
           setAllowedUsername(data.lastfmUsername);
           setAuthState("authenticated");
@@ -30,9 +31,14 @@ export default function ProtectedRoute({ children }: ProtectedRouteProps) {
         }
       })
       .catch(() => {
+        if (!alive || peekAuthUser()) return;
+        clearAuth();
         setAuthState("unauthenticated");
       });
-  }, []);
+    return () => {
+      alive = false;
+    };
+  }, [devBypass]);
 
   if (authState === "loading") {
     return (
