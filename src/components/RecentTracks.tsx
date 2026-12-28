@@ -32,9 +32,32 @@ export default function RecentTracks({ username }: Props) {
   );
 
   useEffect(() => {
-    const cacheKey = `recent-page-${currentPage}-${username}`;
+    let alive = true;
+    const load = () => {
+      if (document.hidden) return;
+      getRecentTracks(username, String(PAGE_SIZE), "1")
+        .then((data) => {
+          if (!alive) return;
+          const tracks: any[] = data.recenttracks?.track || [];
+          setMemoryCache(`recent-page-1-${username}`, tracks);
+          setPages((prev) => ({ ...prev, 1: tracks }));
+          setLoadingPage((p) => (p === 1 ? null : p));
+        })
+        .catch(() => {
+          if (alive) setLoadingPage((p) => (p === 1 ? null : p));
+        });
+    };
+    load();
+    const id = window.setInterval(load, 30000);
+    return () => {
+      alive = false;
+      window.clearInterval(id);
+    };
+  }, [username]);
 
-    if (pages[currentPage]) return;
+  useEffect(() => {
+    if (currentPage === 1 || pages[currentPage]) return;
+    const cacheKey = `recent-page-${currentPage}-${username}`;
 
     const cached = getMemoryCache<any[]>(cacheKey);
     if (cached) {
@@ -42,15 +65,22 @@ export default function RecentTracks({ username }: Props) {
       return;
     }
 
+    let alive = true;
     setLoadingPage(currentPage);
-    getRecentTracks(username, String(PAGE_SIZE), String(currentPage)).then(
-      (data) => {
+    getRecentTracks(username, String(PAGE_SIZE), String(currentPage))
+      .then((data) => {
+        if (!alive) return;
         const tracks: any[] = data.recenttracks?.track || [];
         setMemoryCache(cacheKey, tracks);
         setPages((prev) => ({ ...prev, [currentPage]: tracks }));
         setLoadingPage(null);
-      },
-    );
+      })
+      .catch(() => {
+        if (alive) setLoadingPage(null);
+      });
+    return () => {
+      alive = false;
+    };
   }, [username, currentPage]);
 
   const page1Tracks = pages[1] ?? [];
@@ -174,7 +204,7 @@ export default function RecentTracks({ username }: Props) {
             return (
               <div key={i} className="recent-list-row">
                 {img ? (
-                  <img src={img} alt="" className="recent-list-art" />
+                  <img src={img} alt="" className="recent-list-art" loading="lazy" decoding="async" />
                 ) : (
                   <div className="recent-list-art recent-list-ph">
                     {t.name?.charAt(0) || "♪"}
