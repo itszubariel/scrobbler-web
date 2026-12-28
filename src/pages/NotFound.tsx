@@ -17,10 +17,10 @@ export default function NotFound() {
           <Mascot className="mascot--corner" />
           <p className="nf-num" aria-hidden="true">404</p>
           <h1 className="auth-title auth-title--md">that page isn't here</h1>
-          <p className="auth-lede">The link may be old or mistyped. Your dashboard is one click away.</p>
+          <p className="auth-lede">The link may be old or mistyped. scrobbler web is one click away.</p>
           <div className="auth-actions">
             <Link to="/" className="btn">
-              go to the dashboard
+              go to scrobbler web
             </Link>
           </div>
         </div>
