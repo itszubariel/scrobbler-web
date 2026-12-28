@@ -1,6 +1,14 @@
 import { useEffect, useState } from "react";
-import { getTopArtists, getTopTracks, getTopAlbums } from "../lib/lastfm";
-import { cachedFetch, getCachedDataSync, CACHE_TTL } from "../lib/cache";
+import {
+  getTopArtists,
+  getTopTracks,
+  getTopAlbums,
+  getArtistInfo,
+  lastfm,
+} from "../lib/lastfm";
+import { mapLimit } from "../lib/http";
+import { getArtistImage, getAlbumImage, getTrackImage } from "../lib/images";
+import { cachedFetch, getStaleDataSync, CACHE_TTL } from "../lib/cache";
 import { SkeletonDiscover } from "./SkeletonLoader";
 import { useModal } from "../context/ModalContext";
 import type { ModalType } from "../context/ModalContext";
@@ -34,54 +42,8 @@ const TABS = [
   { label: "albums", value: "albums" },
 ];
 
-async function fetchArtistImage(artistName: string): Promise<string | null> {
-  try {
-    const res = await fetch(
-      `/.netlify/functions/deezer-image?artist=${encodeURIComponent(artistName)}`,
-    );
-    const data = await res.json();
-    return data.imageUrl || null;
-  } catch {
-    return null;
-  }
-}
-
-async function fetchTrackImage(
-  trackName: string,
-  artistName: string,
-): Promise<string | null> {
-  try {
-    const query = `${artistName} ${trackName}`;
-    const res = await fetch(
-      `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&entity=song&limit=1`,
-    );
-    const data = await res.json();
-    if (data.results?.[0]?.artworkUrl100) {
-      return data.results[0].artworkUrl100.replace("100x100", "600x600");
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-async function fetchAlbumImage(
-  albumName: string,
-  artistName: string,
-): Promise<string | null> {
-  try {
-    const query = `${artistName} ${albumName}`;
-    const res = await fetch(
-      `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&entity=album&limit=1`,
-    );
-    const data = await res.json();
-    if (data.results?.[0]?.artworkUrl100) {
-      return data.results[0].artworkUrl100.replace("100x100", "600x600");
-    }
-    return null;
-  } catch {
-    return null;
-  }
+function recImageKey(tab: string, item: any): string {
+  return `${tab}|${item.name}|${item.artist || ""}`;
 }
 
 export default function Discover({ username }: Props) {
@@ -107,58 +69,53 @@ export default function Discover({ username }: Props) {
   }, []);
 
   const [discoveryData, setDiscoveryData] = useState<any>(() => {
-    const cached = getCachedDataSync<any>(`discover-score-overall-${username}`);
+    const cached = getStaleDataSync<any>(`discover-score-overall-${username}`);
     return cached || null;
   });
 
   const [recommendations, setRecommendations] = useState<any>(() => {
-    const cached = getCachedDataSync<any>(
-      `discover-rec-artists-overall-9-${username}`,
+    const cached = getStaleDataSync<any>(
+      `discover-rec2-artists-overall-9-${username}`,
     );
     return cached || null;
   });
 
   const [loadingScore, setLoadingScore] = useState(discoveryData === null);
   const [loadingRec, setLoadingRec] = useState(recommendations === null);
+  const [recsTab, setRecsTab] = useState(tab);
+  const [recImages, setRecImages] = useState<Record<string, string>>({});
 
   useEffect(() => {
     const cacheKey = `discover-score-${period}-${username}`;
-    const cachedData = getCachedDataSync<any>(cacheKey);
+    const cachedData = getStaleDataSync<any>(cacheKey);
 
     if (cachedData) {
       setDiscoveryData(cachedData);
       setLoadingScore(false);
-      return;
+    } else {
+      setLoadingScore(true);
     }
 
-    setLoadingScore(true);
-
+    let cancelled = false;
     cachedFetch(
       cacheKey,
       async () => {
         const scoreData = await getTopArtists(username, period, "100");
         const allArtists = scoreData.topartists?.artist || [];
 
-        const listenerData = await Promise.all(
-          allArtists.map(async (a: any) => {
+        const listenerData = await mapLimit(
+          allArtists,
+          10,
+          async (a: any) => {
             try {
-              const info = await cachedFetch(
-                `artist-info-${a.name}`,
-                async () => {
-                  const res = await fetch(
-                    `https://ws.audioscrobbler.com/2.0/?method=artist.getInfo&artist=${encodeURIComponent(a.name)}&api_key=${import.meta.env.VITE_LASTFM_API_KEY}&format=json`,
-                  );
-                  return res.json();
-                },
-                CACHE_TTL.DISCOVERY,
-              );
+              const info = await getArtistInfo(a.name);
               const listeners = Number(info.artist?.stats?.listeners || 0);
               const playcount = Number(a.playcount) || 0;
               return { name: a.name, listeners, playcount };
             } catch {
               return { name: a.name, listeners: 0, playcount: 0 };
             }
-          }),
+          },
         );
 
         const totalPlaycount = listenerData.reduce(
@@ -194,24 +151,36 @@ export default function Discover({ username }: Props) {
         };
       },
       CACHE_TTL.DISCOVERY,
-    ).then((data) => {
-      setDiscoveryData(data);
-      setLoadingScore(false);
-    });
+      (fresh) => {
+        if (!cancelled) setDiscoveryData(fresh);
+      },
+    )
+      .then((data) => {
+        if (cancelled) return;
+        setDiscoveryData(data);
+        setLoadingScore(false);
+      })
+      .catch(() => {
+        if (!cancelled) setLoadingScore(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [username, period]);
 
   useEffect(() => {
-    const cacheKey = `discover-rec-${tab}-${period}-${recCount}-${username}`;
-    const cachedData = getCachedDataSync<any>(cacheKey);
+    const cacheKey = `discover-rec2-${tab}-${period}-${recCount}-${username}`;
+    const cachedData = getStaleDataSync<any>(cacheKey);
 
     if (cachedData) {
       setRecommendations(cachedData);
+      setRecsTab(tab);
       setLoadingRec(false);
-      return;
+    } else {
+      setLoadingRec(true);
     }
 
-    setLoadingRec(true);
-
+    let cancelled = false;
     cachedFetch(
       cacheKey,
       async () => {
@@ -229,27 +198,35 @@ export default function Discover({ username }: Props) {
           const nameMap = new Map<string, string>();
           let globalIndex = 0;
 
-          for (const artist of top10Artists) {
-            try {
-              const res = await fetch(
-                `https://ws.audioscrobbler.com/2.0/?method=artist.getSimilar&artist=${encodeURIComponent(artist.name)}&api_key=${import.meta.env.VITE_LASTFM_API_KEY}&format=json&limit=20`,
-              );
-              const data = await res.json();
-              const similar = data.similarartists?.artist || [];
+          const similarLists = await mapLimit(
+            top10Artists,
+            5,
+            async (artist: any) => {
+              try {
+                const data = await lastfm("artist.getSimilar", {
+                  artist: artist.name,
+                  limit: "20",
+                });
+                return (data.similarartists?.artist || []) as any[];
+              } catch {
+                return [] as any[];
+              }
+            },
+          );
 
-              similar.forEach((s: any) => {
-                const lower = s.name.toLowerCase();
-                if (!topArtistNamesLower.includes(lower)) {
-                  scoreMap.set(lower, (scoreMap.get(lower) ?? 0) + 1);
+          for (const similar of similarLists) {
+            similar.forEach((s: any) => {
+              const lower = s.name.toLowerCase();
+              if (!topArtistNamesLower.includes(lower)) {
+                scoreMap.set(lower, (scoreMap.get(lower) ?? 0) + 1);
 
-                  if (!firstSeenMap.has(lower)) {
-                    firstSeenMap.set(lower, globalIndex);
-                    nameMap.set(lower, s.name);
-                    globalIndex++;
-                  }
+                if (!firstSeenMap.has(lower)) {
+                  firstSeenMap.set(lower, globalIndex);
+                  nameMap.set(lower, s.name);
+                  globalIndex++;
                 }
-              });
-            } catch {}
+              }
+            });
           }
 
           const scored = Array.from(scoreMap.entries()).map(
@@ -267,14 +244,7 @@ export default function Discover({ username }: Props) {
 
           const topRecommended = scored.slice(0, recCount).map((s) => s.name);
 
-          const withImages = await Promise.all(
-            topRecommended.map(async (artistName: string) => {
-              const image = await fetchArtistImage(artistName);
-              return { name: artistName, image };
-            }),
-          );
-
-          return withImages;
+          return topRecommended.map((name: string) => ({ name }));
         } else if (tab === "tracks") {
           const topTracksData = await getTopTracks(username, period, "50");
           const tracks = topTracksData.toptracks?.track || [];
@@ -287,26 +257,33 @@ export default function Discover({ username }: Props) {
           const top10Tracks = tracks.slice(0, 10);
           const allSimilarTracks: any[] = [];
 
-          await Promise.all(
-            top10Tracks.map(async (track: any) => {
+          const similarTrackLists = await mapLimit(
+            top10Tracks,
+            5,
+            async (track: any) => {
               try {
                 const artistName =
                   track.artist?.name || track.artist?.["#text"] || "";
-                const res = await fetch(
-                  `https://ws.audioscrobbler.com/2.0/?method=track.getSimilar&track=${encodeURIComponent(track.name)}&artist=${encodeURIComponent(artistName)}&api_key=${import.meta.env.VITE_LASTFM_API_KEY}&format=json&limit=20`,
-                );
-                const data = await res.json();
-                const similar = data.similartracks?.track || [];
-                similar.forEach((s: any) => {
-                  const sArtist = s.artist?.name || s.artist?.["#text"] || "";
-                  const key = `${s.name}|||${sArtist}`.toLowerCase();
-                  if (!top50TrackKeys.has(key)) {
-                    allSimilarTracks.push({ ...s, artist: sArtist });
-                  }
+                const data = await lastfm("track.getSimilar", {
+                  track: track.name,
+                  artist: artistName,
+                  limit: "20",
                 });
-              } catch {}
-            }),
+                return (data.similartracks?.track || []) as any[];
+              } catch {
+                return [] as any[];
+              }
+            },
           );
+          similarTrackLists.forEach((similar) => {
+            similar.forEach((s: any) => {
+              const sArtist = s.artist?.name || s.artist?.["#text"] || "";
+              const key = `${s.name}|||${sArtist}`.toLowerCase();
+              if (!top50TrackKeys.has(key)) {
+                allSimilarTracks.push({ ...s, artist: sArtist });
+              }
+            });
+          });
 
           const trackScoreMap = new Map<
             string,
@@ -328,14 +305,10 @@ export default function Discover({ username }: Props) {
             .slice(0, recCount)
             .map(({ track }) => track);
 
-          const withImages = await Promise.all(
-            topRecommended.map(async (track: any) => {
-              const image = await fetchTrackImage(track.name, track.artist);
-              return { name: track.name, artist: track.artist, image };
-            }),
-          );
-
-          return withImages;
+          return topRecommended.map((track: any) => ({
+            name: track.name,
+            artist: track.artist,
+          }));
         } else {
           const topArtistsData = await getTopArtists(username, period, "50");
           const artists = topArtistsData.topartists?.artist || [];
@@ -350,27 +323,34 @@ export default function Discover({ username }: Props) {
           const top10ForAlbums = artists.slice(0, 10);
           const allAlbums: any[] = [];
 
-          await Promise.all(
-            top10ForAlbums.map(async (artist: any, index: number) => {
+          const albumLists = await mapLimit(
+            top10ForAlbums,
+            5,
+            async (artist: any) => {
               try {
-                const res = await fetch(
-                  `https://ws.audioscrobbler.com/2.0/?method=artist.getTopAlbums&artist=${encodeURIComponent(artist.name)}&api_key=${import.meta.env.VITE_LASTFM_API_KEY}&format=json&limit=10`,
-                );
-                const data = await res.json();
-                const artistAlbums = data.topalbums?.album || [];
-                artistAlbums.forEach((a: any) => {
-                  const key = `${a.name}|||${artist.name}`.toLowerCase();
-                  if (!top50AlbumKeys.has(key)) {
-                    allAlbums.push({
-                      name: a.name,
-                      artist: artist.name,
-                      score: 10 - index,
-                    });
-                  }
+                const data = await lastfm("artist.getTopAlbums", {
+                  artist: artist.name,
+                  limit: "10",
                 });
-              } catch {}
-            }),
+                return (data.topalbums?.album || []) as any[];
+              } catch {
+                return [] as any[];
+              }
+            },
           );
+          albumLists.forEach((artistAlbums, index) => {
+            const artist = top10ForAlbums[index];
+            artistAlbums.forEach((a: any) => {
+              const key = `${a.name}|||${artist.name}`.toLowerCase();
+              if (!top50AlbumKeys.has(key)) {
+                allAlbums.push({
+                  name: a.name,
+                  artist: artist.name,
+                  score: 10 - index,
+                });
+              }
+            });
+          });
 
           const topRecommended = allAlbums
             .sort((a, b) => {
@@ -379,22 +359,51 @@ export default function Discover({ username }: Props) {
             })
             .slice(0, recCount);
 
-          const withImages = await Promise.all(
-            topRecommended.map(async (album: any) => {
-              const image = await fetchAlbumImage(album.name, album.artist);
-              return { name: album.name, artist: album.artist, image };
-            }),
-          );
-
-          return withImages;
+          return topRecommended.map((album: any) => ({
+            name: album.name,
+            artist: album.artist,
+          }));
         }
       },
       CACHE_TTL.DISCOVERY,
-    ).then((data) => {
-      setRecommendations(data);
-      setLoadingRec(false);
-    });
+      (fresh) => {
+        if (cancelled) return;
+        setRecommendations(fresh);
+        setRecsTab(tab);
+      },
+    )
+      .then((data) => {
+        if (cancelled) return;
+        setRecommendations(data);
+        setRecsTab(tab);
+        setLoadingRec(false);
+      })
+      .catch(() => {
+        if (!cancelled) setLoadingRec(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [username, period, tab, recCount]);
+
+  useEffect(() => {
+    let cancelled = false;
+    mapLimit(recommendations || [], 6, async (item: any) => {
+      let url: string | null = null;
+      if (recsTab === "artists") url = await getArtistImage(item.name);
+      else if (recsTab === "tracks") url = await getTrackImage(item.name, item.artist);
+      else url = await getAlbumImage(item.name, item.artist);
+      if (url && !cancelled) {
+        setRecImages((prev) => ({
+          ...prev,
+          [recImageKey(recsTab, item)]: url,
+        }));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [recommendations, recsTab]);
 
   if (loadingScore && !discoveryData) return <SkeletonDiscover />;
 
@@ -542,17 +551,13 @@ export default function Discover({ username }: Props) {
           >
             {recommendations?.map((item: any, i: number) => (
               <div key={i} className="discover-rec-card" style={{ "--i": i } as React.CSSProperties}>
-                {item.image ? (
+                {recImages[recImageKey(recsTab, item)] ? (
                   <img
-                    src={item.image}
+                    src={recImages[recImageKey(recsTab, item)]}
                     alt={item.name}
                     className="discover-rec-img"
-                    onError={() =>
-                      console.error(
-                        "[Discover] Image failed to load:",
-                        item.image,
-                      )
-                    }
+                    loading="lazy"
+                    decoding="async"
                   />
                 ) : (
                   <div className="discover-rec-placeholder">
