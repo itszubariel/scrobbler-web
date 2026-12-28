@@ -1,0 +1,159 @@
+.clock-section {
+  display: flex;
+  flex-direction: column;
+}
+
+.clock-controls {
+  margin-bottom: 24px;
+}
+
+.clock-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 18px;
+}
+
+.clock-type {
+  font: 600 clamp(2.2rem, 5vw, 3.4rem) / 1 var(--f-display);
+  letter-spacing: -0.02em;
+  text-transform: lowercase;
+}
+
+.clock-facts {
+  color: var(--ink-2);
+}
+
+.clock-facts strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.clock-card {
+  padding: 16px;
+  border: 2px solid var(--ink);
+  border-radius: 14px;
+  background: var(--paper-2);
+  box-shadow: 4px 4px 0 var(--ink);
+}
+
+.clock-scroll {
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.clock-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 520px;
+}
+
+.clock-row {
+  display: grid;
+  grid-template-columns: 36px repeat(24, minmax(0, 1fr));
+  gap: 3px;
+  align-items: center;
+}
+
+.clock-day,
+.clock-hour {
+  color: var(--ink-3);
+  font: 400 0.7rem var(--f-mono);
+}
+
+.clock-hour {
+  text-align: center;
+  overflow: visible;
+  white-space: nowrap;
+}
+
+.clock-cell {
+  aspect-ratio: 1;
+  min-height: 14px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  cursor: crosshair;
+}
+
+.clock-cell.is-hover {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+
+.clock-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 20px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 2px dashed var(--line);
+}
+
+.clock-readout {
+  min-height: 1.4em;
+  color: var(--ink);
+  font: 500 0.82rem var(--f-mono);
+}
+
+.clock-legend {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink-3);
+  font: 400 0.72rem var(--f-mono);
+}
+
+.clock-legend-cell {
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--ink);
+  border-radius: 3px;
+}
+
+.clock-state {
+  padding: 56px 20px;
+  border: 2px dashed var(--ink-3);
+  border-radius: 14px;
+  color: var(--ink-2);
+  text-align: center;
+  text-transform: lowercase;
+}
+
+.clock-skel-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.clock-skel {
+  display: block;
+  background: var(--paper-3);
+  border-radius: 10px;
+  animation: skeleton-pulse 1.4s ease-in-out infinite;
+}
+
+.clock-skel-title {
+  width: 240px;
+  max-width: 70%;
+  height: 48px;
+}
+
+.clock-skel-grid {
+  width: 100%;
+  height: 260px;
+}
+
+@media (max-width: 600px) {
+  .clock-card {
+    padding: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .clock-skel {
+    animation: none;
+  }
+}
