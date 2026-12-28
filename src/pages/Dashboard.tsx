@@ -1,23 +1,23 @@
-import { useCallback, useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Suspense, lazy, useCallback, useEffect, useState } from "react";
+import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { getUserInfo } from "../lib/lastfm";
-import { getCachedDataSync } from "../lib/cache";
-import { SECTIONS, sectionPath } from "../lib/sections";
+import { getStaleDataSync } from "../lib/cache";
+import { LEGACY_PATHS, SECTIONS, sectionPath } from "../lib/sections";
 import { toggleTheme } from "../lib/theme";
+import { clearAuth } from "../lib/auth";
 import Overview from "../components/Overview";
-import Charts from "../components/Charts";
-import RecentTracks from "../components/RecentTracks";
-import Taste from "../components/Taste";
-import Wrapped from "../components/Wrapped";
-import Discover from "../components/Discover";
-import Insights from "../components/Insights";
-import Streaks from "../components/Streaks";
-import InfoModal from "../components/InfoModal";
-import CommandPalette from "../components/CommandPalette";
+import { tabComponents, tabLoaders } from "../components/sectionTabs";
 import { Icon, ThemeIcons } from "../components/Icons";
 import { ModalProvider, useModal } from "../context/ModalContext";
 
-const TABS = ["overview", "recent", "charts", "discover"];
+const loaders = {
+  ...tabLoaders,
+  modal: () => import("../components/InfoModal"),
+  palette: () => import("../components/CommandPalette"),
+};
+
+const InfoModal = lazy(loaders.modal);
+const CommandPalette = lazy(loaders.palette);
 
 export default function Dashboard() {
   const { username } = useParams<{ username: string }>();
@@ -30,18 +30,22 @@ export default function Dashboard() {
 }
 
 function Shell({ username }: { username: string }) {
-  const { section: param } = useParams<{ section?: string }>();
+  const { section: param, tab: tabParam } = useParams<{
+    section?: string;
+    tab?: string;
+  }>();
   const navigate = useNavigate();
   const { modal, openModal } = useModal();
-  const section = SECTIONS.find((s) => s.id === param)?.id ?? "overview";
+  const sectionDef = SECTIONS.find((s) => s.id === param) ?? SECTIONS[0]!;
+  const section = sectionDef.id;
+  const tab = sectionDef.tabs.find((t) => t.id === tabParam)?.id ?? sectionDef.tabs[0]?.id ?? section;
   const [user, setUser] = useState<any>(null);
   const [profileOpen, setProfileOpen] = useState(false);
   const [confirmOut, setConfirmOut] = useState(false);
-  const [drawer, setDrawer] = useState(false);
   const [palette, setPalette] = useState(false);
 
   useEffect(() => {
-    const cached = getCachedDataSync<any>(`overview-v2-${username}`);
+    const cached = getStaleDataSync<any>(`overview-v2-${username}`);
     if (cached?.user) {
       setUser(cached.user);
       return;
@@ -50,8 +54,22 @@ function Shell({ username }: { username: string }) {
   }, [username]);
 
   useEffect(() => {
-    document.title = `${section} · scrobbler`;
-  }, [section]);
+    document.title = `${sectionDef.label} · scrobbler web`;
+  }, [sectionDef.label]);
+
+  useEffect(() => {
+    const idle = (window as any).requestIdleCallback as
+      | ((cb: () => void) => number)
+      | undefined;
+    const run = () =>
+      Object.entries(loaders).forEach(([key, load]) => {
+        if (key !== "charts/timeline") load();
+      });
+    if (idle) idle(run);
+    else window.setTimeout(run, 1500);
+  }, []);
+
+  const legacy = param ? LEGACY_PATHS[param] : undefined;
 
   const go = useCallback(
     (id: string) => navigate(sectionPath(username, id)),
@@ -99,10 +117,15 @@ function Shell({ username }: { username: string }) {
   async function logout() {
     try {
       await fetch("/api/auth-logout", { method: "POST", credentials: "include" });
+      clearAuth();
       navigate("/");
     } catch (error) {
       console.error("Logout failed:", error);
     }
+  }
+
+  if (legacy) {
+    return <Navigate to={`/user/${username}/${legacy}`} replace />;
   }
 
   return (
@@ -163,6 +186,12 @@ function Shell({ username }: { username: string }) {
                 <a href={user.url} target="_blank" rel="noopener noreferrer" className="profile-dropdown-link">
                   view on last.fm →
                 </a>
+                <a href="https://scrobbler.top" target="_blank" rel="noopener noreferrer" className="profile-dropdown-link">
+                  the discord bot
+                </a>
+                <a href="https://scrobbler.top/invite" target="_blank" rel="noopener noreferrer" className="profile-dropdown-link">
+                  invite to discord
+                </a>
                 {confirmOut ? (
                   <div className="profile-dropdown-confirm">
                     <span>log out?</span>
@@ -186,74 +215,62 @@ function Shell({ username }: { username: string }) {
         </div>
       </header>
 
-      {drawer ? (
-        <div className="sheet-wrap">
-          <div className="sidebar-backdrop" onClick={() => setDrawer(false)} />
-          <div className="sheet">
-            <button className="sidebar-close-btn" onClick={() => setDrawer(false)} aria-label="Close menu">
-              <Icon name="close" width={14} height={14} />
-            </button>
-            {SECTIONS.map((s) => (
-              <Link
-                key={s.id}
-                to={sectionPath(username, s.id)}
-                className={section === s.id ? "sheet-link active" : "sheet-link"}
-                onClick={() => setDrawer(false)}
-              >
-                <Icon name={s.id} />
-                {s.label}
-              </Link>
-            ))}
-            <div className="sheet-bot">
-              <a href="https://scrobbler.top" target="_blank" rel="noopener noreferrer">the bot</a>
-              <a href="https://scrobbler.top/invite" target="_blank" rel="noopener noreferrer">invite to discord</a>
-            </div>
-          </div>
-        </div>
-      ) : null}
-
       <main className="dashboard-content-area" id="main">
-        <div key={section} data-s={section}>
+        <div key={`${section}/${tab}`} data-s={section}>
           <div className="sec-sticker" aria-hidden="true">
             <Icon name={section} />
           </div>
-          {section === "overview" && <Overview username={username} />}
-          {section === "recent" && <RecentTracks username={username} />}
-          {section === "charts" && <Charts username={username} />}
-          {section === "taste" && <Taste username={username} />}
-          {section === "streaks" && <Streaks username={username} />}
-          {section === "insights" && <Insights username={username} />}
-          {section === "discover" && <Discover username={username} />}
-          {section === "wrapped" && <Wrapped username={username} />}
+          {sectionDef.tabs.length > 1 ? (
+            <nav className="sub-tabs" aria-label={`${sectionDef.label} tabs`}>
+              {sectionDef.tabs.map((t) => (
+                <Link
+                  key={t.id}
+                  to={sectionPath(username, `${section}/${t.id}`)}
+                  className={tab === t.id ? "sub-tab active" : "sub-tab"}
+                  aria-current={tab === t.id ? "page" : undefined}
+                >
+                  {t.label}
+                </Link>
+              ))}
+            </nav>
+          ) : null}
+          {section === "overview" && tab === "overview" ? (
+            <Overview username={username} />
+          ) : (
+            <Suspense fallback={<div className="skeleton-card" style={{ height: 320 }} />}>
+              {(() => {
+                const Active =
+                  tabComponents[`${section}/${tab}`] ?? tabComponents["wrapped/wrapped"];
+                return Active ? <Active key={`${section}/${tab}`} username={username} /> : null;
+              })()}
+            </Suspense>
+          )}
         </div>
       </main>
 
       <nav className="mobile-tabs" aria-label="Sections">
-        {TABS.map((id) => (
+        {SECTIONS.map((sec) => (
           <Link
-            key={id}
-            to={sectionPath(username, id)}
-           
-            className={section === id ? "mobile-tab active" : "mobile-tab"}
+            key={sec.id}
+            to={sectionPath(username, sec.id)}
+            className={section === sec.id ? "mobile-tab active" : "mobile-tab"}
           >
-            <Icon name={id} />
-            {id}
+            <Icon name={sec.id} />
+            {sec.label}
           </Link>
         ))}
-        <button className={TABS.includes(section) ? "mobile-tab" : "mobile-tab active"} onClick={() => setDrawer(true)}>
-          <Icon name="more" />
-          more
-        </button>
       </nav>
 
-      <InfoModal />
-      {palette ? (
-        <CommandPalette
-          onClose={() => setPalette(false)}
-          onGo={go}
-          onOpen={(type, name) => openModal(type, name)}
-        />
-      ) : null}
+      <Suspense fallback={null}>
+        {modal ? <InfoModal /> : null}
+        {palette ? (
+          <CommandPalette
+            onClose={() => setPalette(false)}
+            onGo={go}
+            onOpen={(type, name) => openModal(type, name)}
+          />
+        ) : null}
+      </Suspense>
     </div>
   );
 }
