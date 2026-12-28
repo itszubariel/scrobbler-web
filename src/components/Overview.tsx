@@ -6,10 +6,13 @@ import {
   getTopTracks,
   getRecentTracks,
   cleanImage,
+  getArtistTags,
 } from "../lib/lastfm";
+import { mapLimit } from "../lib/http";
+import { getArtistImage, getTrackImage } from "../lib/images";
 import {
   cachedFetch,
-  getCachedDataSync,
+  getStaleDataSync,
   getMemoryCache,
   setMemoryCache,
   CACHE_TTL,
@@ -32,32 +35,6 @@ interface OverviewData {
 
 const POLL_MS = 30000;
 
-async function fetchArtistImage(artistName: string): Promise<string | null> {
-  try {
-    const res = await fetch(`/api/deezer-image?artist=${encodeURIComponent(artistName)}`);
-    const data = await res.json();
-    return data.imageUrl || null;
-  } catch {
-    return null;
-  }
-}
-
-async function fetchTrackImage(trackName: string, artistName: string): Promise<string | null> {
-  try {
-    const query = `${artistName} ${trackName}`;
-    const res = await fetch(
-      `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&entity=song&limit=1`,
-    );
-    const data = await res.json();
-    if (data.results?.[0]?.artworkUrl100) {
-      return data.results[0].artworkUrl100.replace("100x100bb", "600x600bb");
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
 function timeAgo(uts: string): string {
   const s = Math.max(1, Math.floor(Date.now() / 1000 - Number(uts)));
   if (s < 60) return "just now";
@@ -69,14 +46,19 @@ function timeAgo(uts: string): string {
 export default function Overview({ username }: Props) {
   const { openModal } = useModal();
   const [overviewData, setOverviewData] = useState<OverviewData | null>(
-    () => getCachedDataSync<OverviewData>(`overview-v2-${username}`) || null,
+    () => getStaleDataSync<OverviewData>(`overview-v2-${username}`) || null,
   );
   const [recent, setRecent] = useState<any[] | null>(
     () => getMemoryCache<any[]>(`recent-six-${username}`) || null,
   );
-  const [bio, setBio] = useState<string>(() => getCachedDataSync<string>(`bio-${username}`) || "");
+  const [heroImages, setHeroImages] = useState<Record<string, string>>({});
+  const [bio, setBio] = useState<string>(() => getStaleDataSync<string>(`bio-${username}`) || "");
+  const heroArtist: string = overviewData?.topArtist?.name || "";
+  const heroTrack: string = overviewData?.topTrack?.name || "";
+  const heroTrackArtist: string = overviewData?.topTrack?.artist?.name || "";
 
   useEffect(() => {
+    let alive = true;
     try {
       const bioKey = `scrobbler_cache_bio-${username}`;
       const stored = localStorage.getItem(bioKey);
@@ -94,19 +76,22 @@ export default function Overview({ username }: Props) {
         const artists = artistsRes.topartists?.artist || [];
         const rawTrack = tracksRes.toptracks?.track?.[0] || null;
         const topArtistRaw = artists[0] || null;
-        const [artistImage, trackImage] = await Promise.all([
-          topArtistRaw ? fetchArtistImage(topArtistRaw.name) : Promise.resolve(null),
-          rawTrack ? fetchTrackImage(rawTrack.name, rawTrack.artist?.name || "") : Promise.resolve(null),
-        ]);
         return {
           user: userRes.user,
-          topArtist: topArtistRaw ? { ...topArtistRaw, image: artistImage } : null,
-          topTrack: rawTrack ? { ...rawTrack, image: trackImage } : null,
+          topArtist: topArtistRaw,
+          topTrack: rawTrack,
           topArtists: artists,
         };
       },
       CACHE_TTL.TOP_ARTISTS,
-    ).then(setOverviewData);
+      (fresh) => {
+        if (alive) setOverviewData(fresh);
+      },
+    )
+      .then((data) => {
+        if (alive) setOverviewData(data);
+      })
+      .catch(() => {});
 
     cachedFetch(
       `bio-${username}`,
@@ -116,20 +101,15 @@ export default function Overview({ username }: Props) {
           const artists = artistsData.topartists?.artist || [];
           const topArtistNames = artists.map((a: any) => a.name).join(", ");
           const tagCounts: Record<string, number> = {};
-          await Promise.all(
-            artists.map(async (a: any) => {
-              try {
-                const res = await fetch(
-                  `https://ws.audioscrobbler.com/2.0/?method=artist.getTopTags&artist=${encodeURIComponent(a.name)}&api_key=${import.meta.env.VITE_LASTFM_API_KEY}&format=json`,
-                );
-                const d = await res.json();
-                (d.toptags?.tag?.slice(0, 3) || []).forEach((t: any) => {
-                  const name = t.name.toLowerCase();
-                  tagCounts[name] = (tagCounts[name] || 0) + 1;
-                });
-              } catch {}
-            }),
-          );
+          await mapLimit(artists, 5, async (a: any) => {
+            try {
+              const tags = await getArtistTags(a.name);
+              tags.forEach((t: any) => {
+                const name = t.name.toLowerCase();
+                tagCounts[name] = (tagCounts[name] || 0) + 1;
+              });
+            } catch {}
+          });
           const topGenres = Object.entries(tagCounts)
             .sort((a, b) => b[1] - a[1])
             .slice(0, 3)
@@ -137,7 +117,7 @@ export default function Overview({ username }: Props) {
             .join(", ");
           const userInfo = await getUserInfo(username);
           const res = await fetch(
-            `/.netlify/functions/generate-bio?topArtists=${encodeURIComponent(topArtistNames)}&topGenres=${encodeURIComponent(topGenres)}&totalScrobbles=${userInfo.user.playcount}`,
+            `/api/generate-bio?topArtists=${encodeURIComponent(topArtistNames)}&topGenres=${encodeURIComponent(topGenres)}&totalScrobbles=${userInfo.user.playcount}`,
           );
           const bioData = await res.json();
           return bioData.bio || "";
@@ -146,10 +126,34 @@ export default function Overview({ username }: Props) {
         }
       },
       6 * 60 * 60 * 1000,
-    ).then((text) => {
-      if (text) setBio(text);
-    });
+    )
+      .then((text) => {
+        if (alive && text) setBio(text);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
   }, [username]);
+
+  useEffect(() => {
+    let alive = true;
+    if (heroArtist) {
+      getArtistImage(heroArtist).then((url) => {
+        if (alive && url) setHeroImages((p) => ({ ...p, [`artist|${heroArtist}`]: url }));
+      });
+    }
+    if (heroTrack) {
+      getTrackImage(heroTrack, heroTrackArtist).then((url) => {
+        if (alive && url) {
+          setHeroImages((p) => ({ ...p, [`track|${heroTrack}|${heroTrackArtist}`]: url }));
+        }
+      });
+    }
+    return () => {
+      alive = false;
+    };
+  }, [heroArtist, heroTrack, heroTrackArtist]);
 
   useEffect(() => {
     let alive = true;
@@ -216,8 +220,8 @@ export default function Overview({ username }: Props) {
 
       <div className="overview-stats-row">
         <div className="overview-stat-card-large">
-          {topArtist?.image ? (
-            <img src={topArtist.image} alt="" className="overview-stat-card-img" />
+          {heroImages[`artist|${topArtist?.name}`] ? (
+            <img src={heroImages[`artist|${topArtist?.name}`]} alt="" className="overview-stat-card-img" />
           ) : (
             <div className="overview-stat-card-placeholder">{topArtist?.name?.charAt(0) || "—"}</div>
           )}
@@ -236,8 +240,8 @@ export default function Overview({ username }: Props) {
         </div>
 
         <div className="overview-stat-card-large">
-          {topTrack?.image ? (
-            <img src={topTrack.image} alt="" className="overview-stat-card-img" />
+          {heroImages[`track|${topTrack?.name}|${topTrack?.artist?.name || ""}`] ? (
+            <img src={heroImages[`track|${topTrack?.name}|${topTrack?.artist?.name || ""}`]} alt="" className="overview-stat-card-img" />
           ) : (
             <div className="overview-stat-card-placeholder">{topTrack?.name?.charAt(0) || "—"}</div>
           )}
@@ -272,7 +276,7 @@ export default function Overview({ username }: Props) {
         <section className="overview-panel">
           <div className="overview-panel-head">
             <h2 className="overview-panel-title">{live ? "playing now" : "last played"}</h2>
-            <Link className="overview-panel-link" to={sectionPath(username, "recent")}>
+            <Link className="overview-panel-link" to={sectionPath(username, "overview/recent")}>
               see all
             </Link>
           </div>
