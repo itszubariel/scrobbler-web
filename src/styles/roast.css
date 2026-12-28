@@ -1,0 +1,210 @@
+.roast-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  max-width: 860px;
+}
+
+.roast-hero {
+  position: relative;
+  background: var(--paper-2);
+  border: 2px solid var(--ink);
+  box-shadow: 5px 5px 0 var(--ink);
+  padding: 28px 24px 22px;
+  transform: rotate(-0.6deg);
+}
+
+.roast-hero-tag {
+  position: absolute;
+  top: -13px;
+  left: 18px;
+  background: var(--d3);
+  color: var(--paper);
+  border: 2px solid var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+  font-family: var(--f-mono);
+  font-size: 12px;
+  text-transform: lowercase;
+  padding: 2px 10px;
+  transform: rotate(2deg);
+}
+
+.roast-headline {
+  margin: 0;
+  font-family: var(--f-display);
+  font-weight: 800;
+  font-size: clamp(32px, 7vw, 64px);
+  line-height: 1.02;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  text-transform: lowercase;
+}
+
+.roast-stats {
+  margin: 10px 0 0;
+  font-family: var(--f-mono);
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.roast-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 4px 6px;
+}
+
+.roast-card {
+  position: relative;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  box-shadow: 4px 4px 0 var(--ink);
+  padding: 18px 20px 18px 62px;
+  transform: rotate(var(--roast-tilt));
+  animation: roast-slap 420ms var(--spring) both;
+  animation-delay: var(--roast-delay);
+}
+
+.roast-card:nth-child(even) {
+  margin-left: clamp(0px, 4vw, 40px);
+}
+
+.roast-card-num {
+  position: absolute;
+  left: 14px;
+  top: 14px;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  background: var(--roast-color);
+  color: var(--paper);
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  font-family: var(--f-display);
+  font-weight: 800;
+  font-size: 16px;
+}
+
+.roast-card-text {
+  margin: 0;
+  font-family: var(--f-body);
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.roast-card-text strong {
+  background: var(--accent-soft);
+  padding: 0 4px;
+  font-weight: 700;
+}
+
+.roast-actions {
+  display: flex;
+  justify-content: center;
+}
+
+.roast-again {
+  font-family: var(--f-display);
+  font-weight: 800;
+  font-size: 18px;
+  text-transform: lowercase;
+  background: var(--accent);
+  color: var(--accent-ink);
+  border: 2px solid var(--ink);
+  box-shadow: 4px 4px 0 var(--ink);
+  padding: 12px 26px;
+  cursor: pointer;
+  transition:
+    transform 160ms var(--spring),
+    box-shadow 160ms var(--spring);
+}
+
+.roast-again:hover {
+  transform: translate(-2px, -2px) rotate(-1deg);
+  box-shadow: 6px 6px 0 var(--ink);
+}
+
+.roast-again:active {
+  transform: translate(3px, 3px);
+  box-shadow: 1px 1px 0 var(--ink);
+}
+
+.roast-again:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.roast-state {
+  background: var(--paper-2);
+  border: 2px solid var(--ink);
+  box-shadow: 4px 4px 0 var(--ink);
+  padding: 32px 24px;
+  text-align: center;
+}
+
+.roast-state-title {
+  margin: 0 0 6px;
+  font-family: var(--f-display);
+  font-weight: 800;
+  font-size: 24px;
+  color: var(--ink);
+}
+
+.roast-state-sub {
+  margin: 0;
+  color: var(--ink-2);
+}
+
+.roast-sk-head {
+  width: 60%;
+}
+
+.roast-sk-sub {
+  width: 30%;
+}
+
+.roast-sk-card {
+  height: 80px;
+  background: var(--paper-2);
+  border: 2px solid var(--line);
+}
+
+@keyframes roast-slap {
+  from {
+    opacity: 0;
+    transform: translateY(14px) rotate(calc(var(--roast-tilt) * 3)) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) rotate(var(--roast-tilt)) scale(1);
+  }
+}
+
+@media (max-width: 480px) {
+  .roast-hero {
+    padding: 26px 16px 18px;
+  }
+  .roast-card {
+    padding: 16px 14px 16px 54px;
+  }
+  .roast-card-num {
+    left: 10px;
+    top: 12px;
+    width: 30px;
+    height: 30px;
+  }
+  .roast-card:nth-child(even) {
+    margin-left: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .roast-card {
+    animation: none;
+  }
+  .roast-again {
+    transition: none;
+  }
+}
