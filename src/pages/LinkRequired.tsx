@@ -45,7 +45,7 @@ export default function LinkRequired() {
           <Mascot className="mascot--corner" />
           <h1 className="auth-title auth-title--md">link your last.fm first</h1>
           <p className="auth-lede">
-            Hey {discordUsername ? <strong>{discordUsername}</strong> : "there"}, the dashboard reads your Last.fm
+            Hey {discordUsername ? <strong>{discordUsername}</strong> : "there"}, scrobbler web reads your Last.fm
             listening, so the scrobbler bot needs to know your account before you can use it.
           </p>
           <ol className="auth-steps">
