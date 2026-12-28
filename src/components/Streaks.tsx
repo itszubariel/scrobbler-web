@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { getRecentTracksPaginated } from "../lib/lastfm";
-import { cachedFetch, getCachedDataSync } from "../lib/cache";
+import { cachedFetch, getStaleDataSync } from "../lib/cache";
+import { mapLimit } from "../lib/http";
 import { SkeletonStreaks } from "./SkeletonLoader";
 import { useModal } from "../context/ModalContext";
 import type { ModalType } from "../context/ModalContext";
@@ -95,12 +96,28 @@ async function fetchStreaksData(username: string): Promise<StreaksData> {
   const trackDays = new Map<string, Set<string>>();
   const albumDays = new Map<string, Set<string>>();
 
-  outer: for (let page = 1; page <= MAX_PAGES; page++) {
-    const data = await getRecentTracksPaginated(
-      username,
-      String(PAGE_LIMIT),
-      String(page),
-    );
+  const first = await getRecentTracksPaginated(
+    username,
+    String(PAGE_LIMIT),
+    "1",
+  );
+  const totalPages = Math.min(
+    Number(first.recenttracks?.["@attr"]?.totalPages) || 1,
+    MAX_PAGES,
+  );
+  const rest = await mapLimit(
+    Array.from({ length: totalPages - 1 }, (_, i) => i + 2),
+    4,
+    (page) =>
+      getRecentTracksPaginated(username, String(PAGE_LIMIT), String(page)).catch(
+        () => null,
+      ),
+  );
+  const pages = [first, ...rest];
+
+  outer: for (let page = 1; page <= pages.length; page++) {
+    const data = pages[page - 1];
+    if (!data) break;
     const tracks: any[] = data.recenttracks?.track || [];
 
     for (const t of tracks) {
@@ -232,28 +249,40 @@ function StreakCategory({
 
 export default function Streaks({ username }: Props) {
   const [data, setData] = useState<StreaksData | null>(
-    () => getCachedDataSync<StreaksData>(`streaks-${username}`) || null,
+    () => getStaleDataSync<StreaksData>(`streaks-${username}`) || null,
   );
   const [loading, setLoading] = useState(data === null);
 
   useEffect(() => {
     const cacheKey = `streaks-${username}`;
-    const cached = getCachedDataSync<StreaksData>(cacheKey);
+    const cached = getStaleDataSync<StreaksData>(cacheKey);
     if (cached) {
       setData(cached);
       setLoading(false);
-      return;
+    } else {
+      setLoading(true);
     }
 
-    setLoading(true);
+    let cancelled = false;
     cachedFetch(
       cacheKey,
       () => fetchStreaksData(username),
       STREAK_CACHE_TTL,
-    ).then((result) => {
-      setData(result);
-      setLoading(false);
-    });
+      (fresh) => {
+        if (!cancelled) setData(fresh);
+      },
+    )
+      .then((result) => {
+        if (cancelled) return;
+        setData(result);
+        setLoading(false);
+      })
+      .catch(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [username]);
 
   if (loading || !data) return <SkeletonStreaks />;
