@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { getTopArtists, getTopTracks, getTopAlbums } from "../lib/lastfm";
-import { cachedFetch, getCachedDataSync, CACHE_TTL } from "../lib/cache";
+import { cachedFetch, getStaleDataSync, CACHE_TTL } from "../lib/cache";
+import { getArtistImage, getAlbumImage, getTrackImage } from "../lib/images";
+import { mapLimit } from "../lib/http";
 import { useModal } from "../context/ModalContext";
 import type { ModalType } from "../context/ModalContext";
 
@@ -26,66 +28,13 @@ const GRID_SIZES = [
   { label: "6×6", value: 6, count: 36 },
 ];
 
+function imageKey(type: string, item: any): string {
+  return `${type}|${item.name}|${item.artist?.name || ""}`;
+}
+
 function computeGridSize(): number {
   if (typeof window === "undefined") return 3;
   return window.innerWidth > 1280 ? 4 : 3;
-}
-
-const LASTFM_PLACEHOLDER_HASH = "2a96cbd8b46e442fc41c2b86b821562f";
-
-async function fetchArtistImage(artistName: string): Promise<string | null> {
-  try {
-    const res = await fetch(
-      `/.netlify/functions/deezer-image?artist=${encodeURIComponent(artistName)}`,
-    );
-    const data = await res.json();
-    return data.imageUrl || null;
-  } catch {
-    return null;
-  }
-}
-
-async function fetchAlbumImage(
-  albumName: string,
-  artistName: string,
-  lastfmImage: string | null,
-): Promise<string | null> {
-  if (lastfmImage && !lastfmImage.includes(LASTFM_PLACEHOLDER_HASH)) {
-    return lastfmImage;
-  }
-
-  try {
-    const query = `${artistName} ${albumName}`;
-    const res = await fetch(
-      `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&entity=album&limit=1`,
-    );
-    const data = await res.json();
-    if (data.results?.[0]?.artworkUrl100) {
-      return data.results[0].artworkUrl100.replace("100x100bb", "600x600bb");
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-async function fetchTrackImage(
-  trackName: string,
-  artistName: string,
-): Promise<string | null> {
-  try {
-    const query = `${artistName} ${trackName}`;
-    const res = await fetch(
-      `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&entity=song&limit=1`,
-    );
-    const data = await res.json();
-    if (data.results?.[0]?.artworkUrl100) {
-      return data.results[0].artworkUrl100.replace("100x100bb", "600x600bb");
-    }
-    return null;
-  } catch {
-    return null;
-  }
 }
 
 export default function Charts({ username }: Props) {
@@ -102,28 +51,26 @@ export default function Charts({ username }: Props) {
     return () => window.removeEventListener("resize", handleResize);
   }, []);
 
-  const [items, setItems] = useState<any[]>(() => {
-    const gridCount =
-      GRID_SIZES.find((g) => g.value === computeGridSize())?.count || 9;
-    const cacheKey = `charts-artists-overall-${gridCount}-${username}`;
-    const cached = getCachedDataSync<any[]>(cacheKey);
-    return cached || [];
-  });
+  const gridCount = GRID_SIZES.find((g) => g.value === gridSize)?.count || 9;
+  const cacheKey = `charts-v2-${type}-${period}-${gridCount}-${username}`;
 
+  const [items, setItems] = useState<any[]>(
+    () => getStaleDataSync<any[]>(cacheKey) || [],
+  );
+  const [itemsType, setItemsType] = useState(type);
+  const [images, setImages] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(items.length === 0);
 
   useEffect(() => {
-    const gridCount = GRID_SIZES.find((g) => g.value === gridSize)?.count || 9;
-    const cacheKey = `charts-${type}-${period}-${gridCount}-${username}`;
-
-    const cachedData = getCachedDataSync<any[]>(cacheKey);
+    const cachedData = getStaleDataSync<any[]>(cacheKey);
     if (cachedData) {
       setItems(cachedData);
+      setItemsType(type);
       setLoading(false);
-      return;
+    } else {
+      setItems([]);
+      setLoading(true);
     }
-
-    setLoading(true);
 
     let fetchFn: typeof getTopArtists;
     let dataKey: string;
@@ -147,53 +94,62 @@ export default function Charts({ username }: Props) {
       cacheTTL = CACHE_TTL.TOP_ALBUMS;
     }
 
+    let cancelled = false;
     cachedFetch(
       cacheKey,
       async () => {
         const data = await fetchFn(username, period, String(gridCount));
-        const rawItems = data[dataKey]?.[itemKey] || [];
-
-        const itemsWithImages = await Promise.all(
-          rawItems.map(async (item: any) => {
-            let imageUrl: string | null = null;
-
-            if (type === "artists") {
-              imageUrl = await fetchArtistImage(item.name);
-            } else if (type === "albums") {
-              const artistName = item.artist?.name || "";
-              const lastfmImage =
-                item.image?.[3]?.["#text"] ||
-                item.image?.[2]?.["#text"] ||
-                null;
-              imageUrl = await fetchAlbumImage(
-                item.name,
-                artistName,
-                lastfmImage,
-              );
-            } else if (type === "tracks") {
-              const artistName = item.artist?.name || "";
-              imageUrl = await fetchTrackImage(item.name, artistName);
-            }
-
-            return {
-              ...item,
-              fetchedImage: imageUrl,
-            };
-          }),
-        );
-
-        return itemsWithImages;
+        return (data[dataKey]?.[itemKey] || []) as any[];
       },
       cacheTTL,
-    ).then((data) => {
-      setItems(data);
-      setLoading(false);
+      (fresh) => {
+        if (cancelled) return;
+        setItems(fresh);
+        setItemsType(type);
+      },
+    )
+      .then((data) => {
+        if (cancelled) return;
+        setItems(data);
+        setItemsType(type);
+        setLoading(false);
+      })
+      .catch(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [username, period, type, gridCount, cacheKey]);
+
+  useEffect(() => {
+    let cancelled = false;
+    mapLimit(items, 6, async (item: any) => {
+      const artistName = item.artist?.name || "";
+      let url: string | null = null;
+      if (itemsType === "artists") {
+        url = await getArtistImage(item.name);
+      } else if (itemsType === "albums") {
+        const lastfmImage =
+          item.image?.[3]?.["#text"] || item.image?.[2]?.["#text"] || null;
+        url = await getAlbumImage(item.name, artistName, lastfmImage);
+      } else {
+        url = await getTrackImage(item.name, artistName);
+      }
+      if (url && !cancelled) {
+        setImages((prev) => ({
+          ...prev,
+          [imageKey(itemsType, item)]: url,
+        }));
+      }
     });
-  }, [username, period, type, gridSize]);
+    return () => {
+      cancelled = true;
+    };
+  }, [items, itemsType]);
 
   if (loading) {
-    const skeletonCount =
-      GRID_SIZES.find((g) => g.value === gridSize)?.count || 9;
+    const skeletonCount = gridCount;
     return (
       <div className="charts-section">
         <div className="section-header">
@@ -285,7 +241,7 @@ export default function Charts({ username }: Props) {
       <div className="chart-grid-container">
         <div className={`chart-grid chart-grid-${gridSize}x${gridSize}`}>
           {items.map((item, i) => {
-            const img = item.fetchedImage;
+            const img = images[imageKey(itemsType, item)];
             const name = item.name;
             const plays = item.playcount;
             const artistName = item.artist?.name || "";
@@ -307,7 +263,7 @@ export default function Charts({ username }: Props) {
                 style={{ cursor: "pointer", "--i": i } as React.CSSProperties}
               >
                 {img ? (
-                  <img src={img} alt={name} />
+                  <img src={img} alt={name} loading="lazy" decoding="async" />
                 ) : (
                   <div className="chart-cell-placeholder">
                     <span className="chart-cell-letter">{firstLetter}</span>
