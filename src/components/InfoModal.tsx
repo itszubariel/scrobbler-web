@@ -1,8 +1,9 @@
 import { useEffect, useState, useCallback } from "react";
 import { useModal } from "../context/ModalContext";
 import { cachedFetch, CACHE_TTL } from "../lib/cache";
+import { lastfm as lfm } from "../lib/lastfm";
+import { getArtistImage, getAlbumImage, getTrackImage } from "../lib/images";
 
-const API_KEY = import.meta.env.VITE_LASTFM_API_KEY;
 const LASTFM_PLACEHOLDER_HASH = "2a96cbd8b46e442fc41c2b86b821562f";
 
 function firstTwoSentences(text: string): string {
@@ -22,66 +23,12 @@ function formatDuration(seconds: number): string {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
-async function lfm(method: string, params: Record<string, string>) {
-  const url = new URL("https://ws.audioscrobbler.com/2.0/");
-  url.searchParams.set("method", method);
-  url.searchParams.set("api_key", API_KEY);
-  url.searchParams.set("format", "json");
-  Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
-  const res = await fetch(url.toString());
-  return res.json();
-}
-
-async function getItunesTrackArt(
-  artist: string,
-  track: string,
-): Promise<string | null> {
-  try {
-    const q = `${artist} ${track}`;
-    const res = await fetch(
-      `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&entity=song&limit=1`,
-    );
-    const data = await res.json();
-    if (data.results?.[0]?.artworkUrl100) {
-      return data.results[0].artworkUrl100.replace("100x100bb", "600x600bb");
-    }
-  } catch {}
-  return null;
-}
-
-async function getItunesAlbumArt(
-  artist: string,
-  album: string,
-): Promise<string | null> {
-  try {
-    const q = `${artist} ${album}`;
-    const res = await fetch(
-      `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&entity=album&limit=1`,
-    );
-    const data = await res.json();
-    if (data.results?.[0]?.artworkUrl100) {
-      return data.results[0].artworkUrl100.replace("100x100bb", "600x600bb");
-    }
-  } catch {}
-  return null;
-}
-
-async function getDeezerArt(artist: string): Promise<string | null> {
-  try {
-    const res = await fetch(
-      `/.netlify/functions/deezer-image?artist=${encodeURIComponent(artist)}`,
-    );
-    const data = await res.json();
-    return data.imageUrl || null;
-  } catch {}
-  return null;
-}
-
 async function fetchArtistData(name: string, username: string) {
-  const [infoRes, imageUrl] = await Promise.all([
-    lfm("artist.getInfo", { artist: name, username, autocorrect: "1" }),
-    getDeezerArt(name),
-  ]);
+  const infoRes = await lfm("artist.getInfo", {
+    artist: name,
+    username,
+    autocorrect: "1",
+  });
   const a = infoRes.artist;
   if (!a) return null;
 
@@ -102,15 +49,17 @@ async function fetchArtistData(name: string, username: string) {
     tags,
     bio,
     similar,
-    image: imageUrl,
+    image: null as string | null,
   };
 }
 
 async function fetchTrackData(name: string, artist: string, username: string) {
-  const [infoRes, imageUrl] = await Promise.all([
-    lfm("track.getInfo", { track: name, artist, username, autocorrect: "1" }),
-    getItunesTrackArt(artist, name),
-  ]);
+  const infoRes = await lfm("track.getInfo", {
+    track: name,
+    artist,
+    username,
+    autocorrect: "1",
+  });
   const t = infoRes.track;
   if (!t) return null;
 
@@ -132,7 +81,7 @@ async function fetchTrackData(name: string, artist: string, username: string) {
     duration,
     tags,
     wiki,
-    image: imageUrl,
+    image: null as string | null,
   };
 }
 
@@ -149,9 +98,7 @@ async function fetchAlbumData(name: string, artist: string, username: string) {
   const lfmImage: string | null =
     a.image?.[3]?.["#text"] || a.image?.[2]?.["#text"] || null;
   const image =
-    lfmImage && !lfmImage.includes(LASTFM_PLACEHOLDER_HASH)
-      ? lfmImage
-      : await getItunesAlbumArt(artist, name);
+    lfmImage && !lfmImage.includes(LASTFM_PLACEHOLDER_HASH) ? lfmImage : null;
 
   const tags = Array.isArray(a.tags?.tag)
     ? a.tags.tag.slice(0, 3).map((t: any) => t.name)
@@ -572,12 +519,33 @@ export default function InfoModal() {
       return fetchGenreData(name);
     };
 
-    cachedFetch(cacheKey, fetcher, CACHE_TTL.TOP_ARTISTS).then(
-      (data) => {
+    let cancelled = false;
+    cachedFetch(cacheKey, fetcher, CACHE_TTL.TOP_ARTISTS)
+      .then((data) => {
+        if (cancelled) return;
         setModalData(data);
         setLoading(false);
-      },
-    );
+        if (!data || data.image) return;
+        const find =
+          type === "artist"
+            ? getArtistImage(name)
+            : type === "track"
+              ? getTrackImage(name, artist || "")
+              : type === "album"
+                ? getAlbumImage(name, artist || "")
+                : null;
+        find?.then((url) => {
+          if (!cancelled && url) {
+            setModalData((d: any) => (d ? { ...d, image: url } : d));
+          }
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [modal?.type, modal?.name, modal?.artist, modal?.username]);
 
   if (!modal) return null;
