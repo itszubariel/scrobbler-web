@@ -551,7 +551,7 @@ export default function InfoModal() {
   if (!modal) return null;
 
   return (
-    <div className="info-modal-backdrop" onClick={handleBackdropClick}>
+    <div className="info-modal-backdrop" data-lenis-prevent onClick={handleBackdropClick}>
       <div className="info-modal-card" role="dialog" aria-modal="true">
         <button
           className="info-modal-close"
