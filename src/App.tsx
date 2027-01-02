@@ -5,10 +5,12 @@ import Callback from "./pages/Callback";
 import LinkRequired from "./pages/LinkRequired";
 import NotFound from "./pages/NotFound";
 import ProtectedRoute from "./components/ProtectedRoute";
+import SmoothScroll from "./components/SmoothScroll";
 
 function App() {
   return (
     <BrowserRouter>
+      <SmoothScroll />
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/callback" element={<Callback />} />
