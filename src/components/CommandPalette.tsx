@@ -85,7 +85,7 @@ export default function CommandPalette({ onClose, onGo, onOpen }: Props) {
   };
 
   return (
-    <div className="cmdk-backdrop" onMouseDown={onClose}>
+    <div className="cmdk-backdrop" data-lenis-prevent onMouseDown={onClose}>
       <div
         className="cmdk"
         role="dialog"
