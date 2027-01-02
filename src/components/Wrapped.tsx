@@ -698,7 +698,7 @@ export default function Wrapped({ username }: Props) {
     : {};
 
   return (
-    <div className={fullscreen ? "ws-wrap ws-full" : "ws-wrap"} ref={wrapRef}>
+    <div className={fullscreen ? "ws-wrap ws-full" : "ws-wrap"} data-lenis-prevent={fullscreen || undefined} ref={wrapRef}>
       {!fullscreen ? (
         <div className="ws-top">
           <div className="section-header">
